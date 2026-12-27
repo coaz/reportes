@@ -1,0 +1,38 @@
+# Bloquea la lectura de la carpeta .git del sitio desde internet.
+#
+# Se corre a mano: Actions → Bloquear .git → Run workflow.
+# Solo escribe un .htaccess DENTRO de .git en el servidor. No despliega, no hace
+# git reset y no toca ningún archivo del sitio. Hay que repetirlo solo si se
+# vuelve a clonar o crear la carpeta .git.
+
+name: Bloquear .git
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  bloquear:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Escribir .git/.htaccess en el servidor
+        env:
+          LLAVE: ${{ secrets.REPORTES_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$LLAVE" | tr -d '\r' > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "reportes.alamotec.com.gt" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "coaz_web@reportes.alamotec.com.gt" bash -s -- /home/coaz_web/reportes.alamotec.com.gt <<'REMOTO'
+          set -eu
+          for d in "$@"; do
+            if [ ! -d "$d/.git" ]; then echo "::error::No existe $d/.git"; exit 1; fi
+            printf 'Require all denied\n' > "$d/.git/.htaccess"
+            chmod 644 "$d/.git/.htaccess"
+            echo "Bloqueado: $d/.git"
+          done
+          REMOTO
+      - name: Limpiar llave
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
